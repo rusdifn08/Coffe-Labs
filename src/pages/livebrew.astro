@@ -134,7 +134,16 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
           </button>
         </div>
 
-        <!-- Optional Compact POS Order Stepper -->
+        <!-- Unified Multi-Item Table Orders & Live Kitchen/Bar ETA Tracker -->
+        <section id="table-orders-card" class="hidden rounded-2xl bg-white border border-[#E7DDD3] px-3.5 py-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span id="table-order-title" class="text-[12.5px] font-extrabold text-[#2C1810] truncate">Pesanan Meja</span>
+            <span id="table-order-count" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#FAF3E8] border border-[#E7DDD3] text-[#5D3A1A] shrink-0"></span>
+          </div>
+          <div id="table-order-items" class="space-y-2"></div>
+        </section>
+
+        <!-- Optional Compact POS Order Stepper (fallback when only legacy POS summary present) -->
         <section id="pos-order-card" class="hidden rounded-2xl bg-white border border-[#E7DDD3] px-3.5 py-2.5 space-y-2">
           <div class="flex items-center justify-between gap-2 text-[11px]">
             <span id="pos-order-title" class="font-extrabold text-[#2C1810] truncate"></span>
@@ -197,6 +206,18 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
                 </span>
               </div>
             </div>
+          </section>
+
+          <!-- Live Coffee Bean Card (OCR / Catalog Roastery Details) -->
+          <section id="live-bean-card" class="hidden rounded-2xl bg-white border border-[#E7DDD3] px-3.5 py-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p id="bean-card-name" class="text-[13px] font-extrabold text-[#2C1810] truncate"></p>
+                <p id="bean-card-meta" class="text-[11px] font-semibold text-[#5D3A1A] truncate"></p>
+              </div>
+              <span id="bean-card-process" class="hidden px-2 py-0.5 rounded-lg bg-[#FAF3E8] border border-[#E7DDD3] text-[10px] font-extrabold text-[#5D3A1A] shrink-0"></span>
+            </div>
+            <div id="bean-card-notes" class="flex flex-wrap gap-1.5"></div>
           </section>
 
           <!-- Compact Step-by-Step List (Mobile BrewStepTile style — NO instruction description!) -->
@@ -287,8 +308,17 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
         let ws = null;
         let es = null;
         let pollTimer = null;
+        let orderEtaTimer = null;
         let reconnectTimer = null;
         let rafId = null;
+
+        function escHtml(v) {
+          return String(v ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
 
         function parseRawInput(raw) {
           const text = (raw || '').trim();
@@ -558,8 +588,100 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
           }
         }
 
+        const STATION_EMOJI = {
+          KITCHEN_FOOD: '🍝',
+          PASTRY_BAKERY: '🥐',
+          BAR_DRINK: '🥤',
+          MANUAL_BREW_LIVE: '☕',
+        };
+        const ITEM_STATUS_META = {
+          QUEUED: { label: 'Antre', color: '#6B7280' },
+          COOKING: { label: 'Sedang Dimasak', color: '#EA580C' },
+          PREPARING: { label: 'Sedang Dibuatkan', color: '#D97706' },
+          BREWING_LIVE: { label: 'Sedang Diseduh Live', color: '#DC2626' },
+          PLATING: { label: 'Sedang Disajikan', color: '#7C3AED' },
+          READY_TO_SERVE: { label: 'Siap Diantar', color: '#16A34A' },
+          SERVED: { label: 'Sudah Diterima', color: '#15803D' },
+          CANCELLED: { label: 'Dibatalkan', color: '#9CA3AF' },
+        };
+
+        function formatEtaText(item, serverNowMs) {
+          const st = String(item.status || 'QUEUED').toUpperCase();
+          if (st === 'READY_TO_SERVE') return 'Siap diantar ke meja!';
+          if (st === 'SERVED') return 'Sudah diterima tamu';
+          if (st === 'BREWING_LIVE') return 'Seduhan Live 1:1 berlangsung';
+          if (st === 'QUEUED') {
+            return Number(item.estimated_minutes || 0) > 0
+              ? `Antrean · Est. ${item.estimated_minutes} mnt`
+              : 'Masuk antrean';
+          }
+          if (!item.eta_target_server_ms) return '';
+          const remMs = Math.max(0, Number(item.eta_target_server_ms) - serverNowMs);
+          if (remMs <= 0) return '🔥 Hampir selesai • Sebentar lagi siap!';
+          const remSec = Math.ceil(remMs / 1000);
+          if (remSec < 60) return `⏱️ Est. ${remSec} dtk lagi`;
+          const m = Math.floor(remSec / 60);
+          const s = remSec % 60;
+          return s > 0 ? `⏱️ Est. ${m} mnt ${s} dtk lagi` : `⏱️ Est. ${m} mnt lagi`;
+        }
+
+        function computeItemProgress(item, serverNowMs) {
+          const st = String(item.status || 'QUEUED').toUpperCase();
+          if (st === 'READY_TO_SERVE' || st === 'SERVED') return 1;
+          if (!item.eta_target_server_ms || !item.status_started_server_ms) return 0;
+          const total = Math.max(1000, Number(item.eta_target_server_ms) - Number(item.status_started_server_ms));
+          const elapsed = Math.max(0, serverNowMs - Number(item.status_started_server_ms));
+          return Math.min(1, Math.max(0, elapsed / total));
+        }
+
+        function renderTableOrders(activeOrder) {
+          const card = $('table-orders-card');
+          if (orderEtaTimer) { clearInterval(orderEtaTimer); orderEtaTimer = null; }
+          if (!activeOrder || !Array.isArray(activeOrder.items) || activeOrder.items.length === 0) {
+            card.classList.add('hidden');
+            return false;
+          }
+          card.classList.remove('hidden');
+          $('table-order-title').textContent = `Pesanan ${activeOrder.order_number || ''} • ${activeOrder.customer_name || 'Tamu'}`;
+          $('table-order-count').textContent = `${activeOrder.items.length} item`;
+
+          const serverNowMs = Date.now() + clockOffsetMs;
+          $('table-order-items').innerHTML = activeOrder.items.map((it, idx) => {
+            const stKey = String(it.status || 'QUEUED').toUpperCase();
+            const meta = ITEM_STATUS_META[stKey] || ITEM_STATUS_META.QUEUED;
+            const icon = STATION_EMOJI[String(it.station_kind || 'BAR_DRINK').toUpperCase()] || '☕';
+            const showBar = ['COOKING', 'PREPARING', 'PLATING', 'READY_TO_SERVE', 'SERVED'].includes(stKey);
+            const progPct = Math.round(computeItemProgress(it, serverNowMs) * 100);
+            const etaTxt = formatEtaText(it, serverNowMs);
+            return `<div class="rounded-xl bg-[#FAF3E8] border border-[#E7DDD3] p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[12.5px] font-extrabold text-[#2C1810] truncate">${icon} ${Number(it.quantity || 1)}x ${escHtml(it.item_name)}</p>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0" style="background:${meta.color}22;color:${meta.color}">${escHtml(it.status_label_id || meta.label)}</span>
+              </div>
+              ${it.variant_notes ? `<p class="text-[10.5px] text-[#78665A] truncate">${escHtml(it.variant_notes)}</p>` : ''}
+              <p class="eta-label text-[11px] font-bold" data-item-idx="${idx}" style="color:${stKey === 'READY_TO_SERVE' ? '#16A34A' : '#5D3A1A'}">${escHtml(etaTxt)}</p>
+              ${showBar ? `<div class="w-full h-1.5 rounded-full bg-white overflow-hidden"><div class="eta-bar h-full rounded-full transition-all" data-item-idx="${idx}" style="width:${progPct}%;background:${stKey === 'READY_TO_SERVE' || stKey === 'SERVED' ? '#16A34A' : meta.color}"></div></div>` : ''}
+            </div>`;
+          }).join('');
+
+          const hasTicking = activeOrder.items.some((it) => ['COOKING', 'PREPARING', 'PLATING'].includes(String(it.status || '').toUpperCase()) && it.eta_target_server_ms);
+          if (hasTicking) {
+            orderEtaTimer = setInterval(() => {
+              const now = Date.now() + clockOffsetMs;
+              activeOrder.items.forEach((it, idx) => {
+                const lbl = document.querySelector(`#table-order-items .eta-label[data-item-idx="${idx}"]`);
+                if (lbl) lbl.textContent = formatEtaText(it, now);
+                const bar = document.querySelector(`#table-order-items .eta-bar[data-item-idx="${idx}"]`);
+                if (bar) bar.style.width = `${Math.round(computeItemProgress(it, now) * 100)}%`;
+              });
+            }, 1000);
+          }
+          return true;
+        }
+
         function renderPosProgress(pos, snap, branding) {
-          if (!pos && !(snap && snap.pos_order_number)) {
+          const hasTableOrder = renderTableOrders(currentResolution?.active_order);
+          if (hasTableOrder || (!pos && !(snap && snap.pos_order_number))) {
             $('pos-order-card').classList.add('hidden');
             return;
           }
@@ -597,11 +719,16 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
         }
 
         function renderSnapshot(snap, forceReset = false) {
+          const hasTableItems = !!(currentResolution && currentResolution.active_order && Array.isArray(currentResolution.active_order.items) && currentResolution.active_order.items.length > 0);
           if (!snap || String(snap.phase || '').toUpperCase() === 'ARCHIVED') {
             currentSnap = null;
             appliedVersion = -1;
             lastStepRenderKey = '';
-            $('idle-waiting-card').classList.remove('hidden');
+            if (hasTableItems) {
+              $('idle-waiting-card').classList.add('hidden');
+            } else {
+              $('idle-waiting-card').classList.remove('hidden');
+            }
             $('active-brew-body').classList.add('hidden');
             $('reaction-dock').classList.add('hidden');
             return;
@@ -633,6 +760,30 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
           $('spec-bean-title').textContent = beanTitle;
           $('spec-details').textContent = `${dose}g : ${water}ml (1:${ratio}) · ${temp}°C${grind}`;
           $('method-badge').textContent = snap.selected_method_name || rec.method || 'Manual Brew';
+
+          const roasteryName = bean.roastery || bean.roaster || '';
+          const originName = bean.origin || '';
+          const processName = bean.process || '';
+          const rawNotes = bean.tasting_notes || bean.notes;
+          const notesList = Array.isArray(rawNotes)
+            ? rawNotes.map((x) => String(x || '').trim()).filter(Boolean)
+            : String(rawNotes || '').split(',').map((x) => x.trim()).filter(Boolean);
+          if (bean.name || bean.bean_name || roasteryName || notesList.length > 0) {
+            $('live-bean-card').classList.remove('hidden');
+            $('bean-card-name').textContent = bean.name || bean.bean_name || beanTitle;
+            $('bean-card-meta').textContent = [roasteryName, originName].filter(Boolean).join(' • ') || 'Specialty Coffee Bean';
+            if (processName) {
+              $('bean-card-process').textContent = processName;
+              $('bean-card-process').classList.remove('hidden');
+            } else {
+              $('bean-card-process').classList.add('hidden');
+            }
+            $('bean-card-notes').innerHTML = notesList.slice(0, 6).map((n) =>
+              `<span class="px-2 py-0.5 rounded-full bg-[#FAF3E8] border border-[#E7DDD3] text-[10.5px] font-bold text-[#5D3A1A]">${escHtml(n)}</span>`
+            ).join('');
+          } else {
+            $('live-bean-card').classList.add('hidden');
+          }
 
           const weight = Number(snap.current_weight_g || 0);
           const flow = Number(snap.current_flow_rate_ml_s || 0);
@@ -671,6 +822,7 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
         function closeStreams() {
           if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
           if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+          if (orderEtaTimer) { clearInterval(orderEtaTimer); orderEtaTimer = null; }
           if (ws) { try { ws.close(); } catch (_) {} ws = null; }
           if (es) { try { es.close(); } catch (_) {} es = null; }
         }
@@ -713,6 +865,7 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
               const data = body && body.data ? body.data : null;
               if (!data) return;
               currentResolution = data;
+              renderPosProgress(data.pos_order_progress, data.active_brew_session, data.branding);
               renderSnapshot(data.active_brew_session);
             } catch (_) {}
           }, 4000);
