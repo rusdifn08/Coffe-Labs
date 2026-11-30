@@ -13,6 +13,8 @@
     }
   ],
   "rewrites": [
+    { "source": "/call/:cafeSlug/:seatSlug", "destination": "/call" },
+    { "source": "/call/:cafeSlug/:seatSlug/", "destination": "/call" },
     { "source": "/livebrew/:cafeSlug/:seatSlug", "destination": "/livebrew" },
     { "source": "/livebrew/:cafeSlug/:seatSlug/", "destination": "/livebrew" },
     { "source": "/livebrew/:code", "destination": "/livebrew" },

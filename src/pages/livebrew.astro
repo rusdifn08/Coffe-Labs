@@ -129,9 +129,14 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
         <!-- Optional Seat & Wi-Fi Slim Bar (Business Cafe) -->
         <div id="cafe-meta-bar" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-[#E7DDD3] text-[11px]">
           <span id="seat-pill" class="font-extrabold text-[#5D3A1A] truncate"></span>
-          <button id="copy-wifi-btn" type="button" class="hidden px-2.5 py-1 rounded-lg bg-[#FAF3E8] border border-[#E7DDD3] text-[#5D3A1A] font-bold text-[10.5px] shrink-0 cursor-pointer">
-            📶 Salin Wi-Fi
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <a id="call-waiter-chip" href="/call" class="hidden px-2.5 py-1 rounded-lg bg-[#2C1810] text-white font-extrabold text-[10.5px] shrink-0 hover:bg-[#5D3A1A] transition">
+              🔔 Panggil Waiters
+            </a>
+            <button id="copy-wifi-btn" type="button" class="hidden px-2.5 py-1 rounded-lg bg-[#FAF3E8] border border-[#E7DDD3] text-[#5D3A1A] font-bold text-[10.5px] shrink-0 cursor-pointer">
+              📶 Salin Wi-Fi
+            </button>
+          </div>
         </div>
 
         <!-- Unified Multi-Item Table Orders & Live Kitchen/Bar ETA Tracker -->
@@ -928,6 +933,16 @@ const pageDesc = 'Pantau seduhan barista Coffee Labs secara langsung 1:1.';
             ? `coffeelabs://livebrew/${target.cafe}/${target.seat}`
             : `coffeelabs://livebrew/${target.code}`;
           $('passport-deeplink').href = deepLink;
+
+          const callChip = $('call-waiter-chip');
+          if (callChip) {
+            if (target.kind === 'branded') {
+              callChip.href = `/call/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}`;
+              callChip.classList.remove('hidden');
+            } else {
+              callChip.classList.add('hidden');
+            }
+          }
 
           if (pushUrl) {
             const newPath = target.kind === 'branded'

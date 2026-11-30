@@ -1,0 +1,602 @@
+---
+import '../styles/global.css';
+
+const pageTitle = 'Panggil Waiters — Coffee Labs Concierge';
+const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan 1 ketukan.';
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={pageDesc} />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <style>
+      @keyframes bellRipple {
+        0% { transform: scale(0.95); opacity: 0.75; }
+        70% { transform: scale(1.24); opacity: 0; }
+        100% { transform: scale(1.24); opacity: 0; }
+      }
+      @keyframes popIn {
+        0% { transform: scale(0.92); opacity: 0; }
+        100% { transform: scale(1); opacity: 1; }
+      }
+      .bell-ripple {
+        animation: bellRipple 1.7s ease-out infinite;
+      }
+      .pop-in {
+        animation: popIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+    </style>
+  </head>
+
+  <body class="min-h-screen bg-[#FAF3E8] text-[#2C1810] antialiased selection:bg-[#5D3A1A] selection:text-white">
+    <header class="sticky top-0 z-40 border-b border-[#E7DDD3] bg-[#FAF3E8]/95 backdrop-blur-md">
+      <div class="max-w-md mx-auto px-4 h-14 flex items-center justify-between gap-2.5">
+        <a href="/" class="flex items-center gap-2.5 min-w-0">
+          <img
+            id="cafe-logo"
+            src="/icon.png"
+            alt="Coffee Labs"
+            class="w-8 h-8 rounded-xl object-contain bg-white p-0.5 border border-[#E7DDD3] shrink-0"
+          />
+          <div class="min-w-0 leading-tight">
+            <h1 id="cafe-name" class="font-extrabold text-[14.5px] text-[#2C1810] truncate">
+              Coffee Labs
+            </h1>
+            <p id="cafe-sub" class="text-[11px] font-semibold text-[#78665A] truncate">
+              Layanan Concierge Meja
+            </p>
+          </div>
+        </a>
+        <span
+          id="seat-badge"
+          class="hidden px-3 py-1 rounded-full bg-[#2C1810] text-[#FAF3E8] text-[11px] font-black tracking-wide shrink-0"
+        >
+          MEJA
+        </span>
+      </div>
+    </header>
+
+    <main class="max-w-md mx-auto px-4 pt-4 pb-16 space-y-3.5">
+      <!-- Loading -->
+      <section id="loading-card" class="rounded-2xl bg-white border border-[#E7DDD3] p-6 text-center space-y-2.5">
+        <div class="w-8 h-8 mx-auto rounded-full border-3 border-[#E7DDD3] border-t-[#5D3A1A] animate-spin"></div>
+        <p class="text-xs font-bold text-[#78665A]">Menghubungkan ke meja kafe...</p>
+      </section>
+
+      <!-- Manual Lookup Fallback -->
+      <section id="lookup-card" class="hidden rounded-2xl bg-white border border-[#E7DDD3] p-5 space-y-3.5">
+        <div>
+          <h2 class="text-base font-black text-[#2C1810]">Pilih Kafe &amp; Meja</h2>
+          <p class="text-xs text-[#78665A] mt-0.5">
+            Masukkan slug meja seperti <code class="px-1 py-0.5 rounded bg-[#FAF3E8] text-[#5D3A1A] font-semibold">kopi-senja/meja-01</code>.
+          </p>
+        </div>
+        <form id="lookup-form" class="space-y-2.5">
+          <input
+            id="slug-input"
+            type="text"
+            placeholder="nama-kafe/meja-01"
+            class="w-full rounded-xl bg-[#FAF3E8] border border-[#E7DDD3] px-3.5 py-2.5 text-sm text-[#2C1810] placeholder-[#9C8B7E] focus:outline-none focus:border-[#5D3A1A]"
+          />
+          <button
+            type="submit"
+            class="w-full py-2.5 rounded-xl bg-[#5D3A1A] text-white text-sm font-extrabold cursor-pointer hover:bg-[#4A2E14] transition"
+          >
+            Buka Layanan Meja
+          </button>
+        </form>
+        <div id="lookup-error" class="hidden rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs text-[#991B1B] font-semibold"></div>
+      </section>
+
+      <!-- Active Concierge Shell -->
+      <div id="concierge-shell" class="hidden space-y-3.5">
+        <div
+          id="status-alert"
+          class="hidden rounded-2xl bg-[#FEF3C7] border border-[#FCD34D] px-3.5 py-2.5 text-xs font-bold text-[#92400E]"
+        ></div>
+
+        <!-- State 1: Ready to Ring -->
+        <section id="ready-card" class="rounded-3xl bg-white border border-[#E7DDD3] p-5 space-y-4 shadow-xs">
+          <div class="text-center space-y-1">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF3E8] border border-[#E7DDD3] text-[10.5px] font-extrabold text-[#5D3A1A]">
+              ☕ TANPA INSTALL APLIKASI
+            </span>
+            <h2 class="text-lg font-black text-[#2C1810]">Butuh Bantuan di Meja?</h2>
+            <p id="ready-sub" class="text-xs text-[#78665A]">
+              Ketuk tombol di bawah, barista &amp; waiters segera menerima notifikasi Anda.
+            </p>
+          </div>
+
+          <div class="space-y-1.5">
+            <p class="text-[11px] font-extrabold text-[#5D3A1A] uppercase tracking-wider">Pilih Keperluan</p>
+            <div id="reason-grid" class="grid grid-cols-2 gap-2">
+              <button type="button" data-reason="GENERAL_ASSISTANCE" class="reason-pill px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition bg-[#2C1810] text-white border-[#2C1810]">
+                🔔 Bantuan Umum
+              </button>
+              <button type="button" data-reason="EXTRA_ORDER" class="reason-pill px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition bg-[#FAF3E8] text-[#2C1810] border-[#E7DDD3]">
+                🥐 Pesan Tambahan
+              </button>
+              <button type="button" data-reason="REQUEST_BILL" class="reason-pill px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition bg-[#FAF3E8] text-[#2C1810] border-[#E7DDD3]">
+                💳 Minta Bill
+              </button>
+              <button type="button" data-reason="WATER_OR_TISSUE" class="reason-pill px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition bg-[#FAF3E8] text-[#2C1810] border-[#E7DDD3]">
+                💧 Air / Tisu
+              </button>
+              <button type="button" data-reason="CLEAN_TABLE" class="reason-pill col-span-2 px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition bg-[#FAF3E8] text-[#2C1810] border-[#E7DDD3]">
+                ✨ Bersihkan Meja
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <input
+              id="guest-note-input"
+              type="text"
+              maxlength="140"
+              placeholder="Catatan singkat (opsional, mis. minta es batu)"
+              class="w-full rounded-xl bg-[#FAF3E8] border border-[#E7DDD3] px-3.5 py-2.5 text-xs text-[#2C1810] placeholder-[#9C8B7E] focus:outline-none focus:border-[#5D3A1A]"
+            />
+          </div>
+
+          <div id="ring-error" class="hidden rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs text-[#991B1B] font-semibold"></div>
+
+          <button
+            id="ring-btn"
+            type="button"
+            class="relative w-full py-4 rounded-2xl bg-gradient-to-br from-[#5D3A1A] to-[#2C1810] text-white font-black text-base shadow-md active:scale-[0.98] transition cursor-pointer flex items-center justify-center gap-2.5"
+          >
+            <span class="text-xl">🔔</span>
+            <span>Panggil Waiters</span>
+          </button>
+        </section>
+
+        <!-- State 2: Ringing / Waiting -->
+        <section id="ringing-card" class="hidden pop-in rounded-3xl bg-white border border-[#F59E0B] p-6 text-center space-y-4 shadow-xs">
+          <div class="relative w-20 h-20 mx-auto flex items-center justify-center">
+            <span class="bell-ripple absolute inset-0 rounded-full bg-[#F59E0B]/25"></span>
+            <div class="relative w-16 h-16 rounded-full bg-[#FEF3C7] border border-[#F59E0B] flex items-center justify-center text-3xl">
+              🔔
+            </div>
+          </div>
+          <div class="space-y-1">
+            <span id="ringing-badge" class="inline-block px-3 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10.5px] font-black tracking-wide">
+              MENGHUBUNGI BARISTA...
+            </span>
+            <h2 class="text-lg font-black text-[#2C1810]">Panggilan Terkirim!</h2>
+            <p id="ringing-reason" class="text-xs font-semibold text-[#78665A]"></p>
+            <p id="ringing-timer" class="text-xs font-extrabold text-[#B45309] tabular-nums">00:00</p>
+          </div>
+          <div class="flex gap-2">
+            <button
+              id="nudge-btn"
+              type="button"
+              class="flex-1 py-2.5 rounded-xl bg-[#5D3A1A] text-white text-xs font-extrabold cursor-pointer hover:bg-[#4A2E14] transition"
+            >
+              🔔 Panggil Lagi
+            </button>
+            <button
+              id="cancel-btn"
+              type="button"
+              class="flex-1 py-2.5 rounded-xl bg-[#FAF3E8] border border-[#E7DDD3] text-[#78665A] text-xs font-extrabold cursor-pointer hover:bg-[#F3E8D8] transition"
+            >
+              Batalkan
+            </button>
+          </div>
+        </section>
+
+        <!-- State 3: Instant Quick-Reply Acknowledged -->
+        <section id="ack-card" class="hidden pop-in rounded-3xl bg-[#F0FDF4] border-2 border-[#16A34A] p-6 text-center space-y-3 shadow-xs">
+          <div class="w-16 h-16 mx-auto rounded-full bg-[#16A34A] text-white flex items-center justify-center text-3xl font-black shadow-sm">
+            ✓
+          </div>
+          <div class="space-y-1">
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#166534] text-[10.5px] font-black">
+              DIRESPONS REAL-TIME
+            </span>
+            <h2 id="ack-message" class="text-2xl font-black text-[#14532D]">Baik, Ditunggu!</h2>
+            <p id="ack-staff" class="text-xs font-bold text-[#166534]"></p>
+          </div>
+          <p class="text-[11px] text-[#15803D] font-semibold">
+            Waiters atau barista kami sedang menuju ke meja Anda sekarang.
+          </p>
+        </section>
+
+        <!-- State 4: Resolved -->
+        <section id="resolved-card" class="hidden pop-in rounded-3xl bg-white border border-[#E7DDD3] p-6 text-center space-y-3 shadow-xs">
+          <div class="w-14 h-14 mx-auto rounded-full bg-[#FAF3E8] border border-[#E7DDD3] flex items-center justify-center text-2xl">
+            ☕
+          </div>
+          <div class="space-y-1">
+            <h2 class="text-base font-black text-[#2C1810]">Permintaan Selesai Dilayani</h2>
+            <p class="text-xs text-[#78665A]">Terima kasih, selamat menikmati kopi Anda.</p>
+          </div>
+          <button
+            id="ring-again-btn"
+            type="button"
+            class="w-full py-2.5 rounded-xl bg-[#5D3A1A] text-white text-xs font-extrabold cursor-pointer"
+          >
+            Panggil Waiters Lagi
+          </button>
+        </section>
+
+        <!-- Bottom Utility Bar: Wi-Fi + Live Brew -->
+        <section class="rounded-2xl bg-white border border-[#E7DDD3] px-3.5 py-3 flex items-center justify-between gap-2">
+          <button
+            id="wifi-btn"
+            type="button"
+            class="hidden px-3 py-1.5 rounded-xl bg-[#FAF3E8] border border-[#E7DDD3] text-[#5D3A1A] text-[11px] font-extrabold cursor-pointer"
+          >
+            📶 Salin Wi-Fi
+          </button>
+          <a
+            id="livebrew-link"
+            href="/livebrew"
+            class="flex-1 text-center px-3 py-1.5 rounded-xl bg-[#FAF3E8] border border-[#E7DDD3] text-[#2C1810] text-[11px] font-extrabold hover:bg-[#F3E8D8] transition"
+          >
+            ☕ Pantau Live Brew Meja Ini →
+          </a>
+        </section>
+      </div>
+    </main>
+
+    <script is:inline>
+      (() => {
+        const $ = (id) => document.getElementById(id);
+        const params = new URLSearchParams(window.location.search);
+        const queryApi = params.get('api');
+        if (queryApi) localStorage.setItem('coffeelabs_api_base', queryApi.replace(/\/$/, ''));
+        const cachedApi = localStorage.getItem('coffeelabs_api_base');
+        const safeApi = cachedApi && !cachedApi.toLowerCase().includes('onrender.com') ? cachedApi : null;
+        let apiBase =
+          queryApi ||
+          safeApi ||
+          (window.location.hostname === 'localhost' && params.get('local') === '1'
+            ? 'http://127.0.0.1:3000'
+            : 'https://coffe-labs-backend-production.up.railway.app');
+
+        let target = null;
+        let seatInfo = null;
+        let selectedReason = 'GENERAL_ASSISTANCE';
+        let activeCall = null;
+        let guestToken = '';
+        let sse = null;
+        let pollTimer = null;
+        let elapsedTimer = null;
+        let chimePlayedForCall = '';
+
+        function playGentleChime() {
+          try {
+            if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            const ctx = new Ctx();
+            const now = ctx.currentTime;
+            [784, 1046.5].forEach((freq, i) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(freq, now + i * 0.14);
+              gain.gain.setValueAtTime(0.001, now + i * 0.14);
+              gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.14 + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.45);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(now + i * 0.14);
+              osc.stop(now + i * 0.14 + 0.46);
+            });
+          } catch (_) {}
+        }
+
+        function storageKey() {
+          return target ? `cl_waiter_call:${target.cafe}:${target.seat}` : 'cl_waiter_call';
+        }
+
+        function saveGuestState(callId, token) {
+          if (!callId || !token) return;
+          sessionStorage.setItem(storageKey(), JSON.stringify({ callId, token }));
+        }
+
+        function loadGuestToken() {
+          try {
+            const raw = sessionStorage.getItem(storageKey());
+            if (!raw) return '';
+            const parsed = JSON.parse(raw);
+            return parsed.token || '';
+          } catch (_) {
+            return '';
+          }
+        }
+
+        function parseTargetFromLocation() {
+          const segs = window.location.pathname.split('/').filter(Boolean);
+          const idx = segs.indexOf('call');
+          if (idx >= 0 && segs.length >= idx + 3) {
+            return {
+              cafe: decodeURIComponent(segs[idx + 1]).toLowerCase(),
+              seat: decodeURIComponent(segs[idx + 2]).toLowerCase(),
+            };
+          }
+          const qc = params.get('cafe');
+          const qs = params.get('seat');
+          if (qc && qs) return { cafe: qc.toLowerCase(), seat: qs.toLowerCase() };
+          return null;
+        }
+
+        function showStateCard(mode) {
+          ['ready-card', 'ringing-card', 'ack-card', 'resolved-card'].forEach((id) =>
+            $(id).classList.add('hidden'),
+          );
+          if (mode === 'READY') $('ready-card').classList.remove('hidden');
+          if (mode === 'RINGING' || mode === 'ESCALATED_URGENT') $('ringing-card').classList.remove('hidden');
+          if (mode === 'ACKNOWLEDGED') $('ack-card').classList.remove('hidden');
+          if (mode === 'RESOLVED') $('resolved-card').classList.remove('hidden');
+        }
+
+        function renderCallState(call) {
+          activeCall = call;
+          if (!call) {
+            if (elapsedTimer) clearInterval(elapsedTimer);
+            showStateCard('READY');
+            return;
+          }
+          const st = String(call.status || 'RINGING').toUpperCase();
+          if (st === 'RINGING' || st === 'ESCALATED_URGENT') {
+            $('ringing-reason').textContent = `${call.reason_label || 'Bantuan Umum'}${call.guest_note ? ` • "${call.guest_note}"` : ''}`;
+            $('ringing-badge').textContent =
+              st === 'ESCALATED_URGENT'
+                ? 'PRIORITAS! MENGINGATKAN BARISTA...'
+                : 'MENGHUBUNGI BARISTA...';
+            if (elapsedTimer) clearInterval(elapsedTimer);
+            const startMs = new Date(call.created_at || Date.now()).getTime();
+            const updateClock = () => {
+              const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+              const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+              const ss = String(sec % 60).padStart(2, '0');
+              $('ringing-timer').textContent = `${mm}:${ss}`;
+            };
+            updateClock();
+            elapsedTimer = setInterval(updateClock, 1000);
+            showStateCard(st);
+          } else if (st === 'ACKNOWLEDGED') {
+            if (elapsedTimer) clearInterval(elapsedTimer);
+            $('ack-message').textContent = call.quick_reply_message || 'Baik, Ditunggu!';
+            $('ack-staff').textContent = call.claimed_by_name ? `Direspons oleh ${call.claimed_by_name}` : 'Barista segera menuju meja Anda';
+            if (chimePlayedForCall !== call.id) {
+              chimePlayedForCall = call.id;
+              playGentleChime();
+            }
+            showStateCard('ACKNOWLEDGED');
+          } else if (st === 'RESOLVED') {
+            if (elapsedTimer) clearInterval(elapsedTimer);
+            showStateCard('RESOLVED');
+          } else {
+            if (elapsedTimer) clearInterval(elapsedTimer);
+            activeCall = null;
+            showStateCard('READY');
+          }
+        }
+
+        function connectGuestStream(callId) {
+          if (sse) { try { sse.close(); } catch (_) {} sse = null; }
+          if (pollTimer) clearInterval(pollTimer);
+          try {
+            sse = new EventSource(`${apiBase}/api/v1/waiter-call/public/stream/${encodeURIComponent(callId)}`);
+            sse.onmessage = (evt) => {
+              try {
+                const payload = JSON.parse(evt.data);
+                if ((payload.type === 'SNAPSHOT' || payload.type === 'RINGING') && payload.call) {
+                  renderCallState(payload.call);
+                } else if (payload.type === 'ESCALATED_URGENT' && activeCall) {
+                  activeCall.status = 'ESCALATED_URGENT';
+                  renderCallState(activeCall);
+                } else if (payload.type === 'ACKNOWLEDGED') {
+                  activeCall = activeCall || { id: callId };
+                  activeCall.status = 'ACKNOWLEDGED';
+                  activeCall.quick_reply_message = payload.quick_reply_message;
+                  activeCall.claimed_by_name = payload.claimed_by_name;
+                  renderCallState(activeCall);
+                } else if (payload.type === 'RESOLVED') {
+                  activeCall = activeCall || { id: callId };
+                  activeCall.status = 'RESOLVED';
+                  renderCallState(activeCall);
+                } else if (payload.type === 'CANCELLED' || payload.type === 'EXPIRED') {
+                  renderCallState(null);
+                }
+              } catch (_) {}
+            };
+          } catch (_) {}
+          pollTimer = setInterval(async () => {
+            if (!target) return;
+            try {
+              const r = await fetch(`${apiBase}/api/v1/waiter-call/public/resolve/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}`);
+              if (!r.ok) return;
+              const j = await r.json();
+              if (j && j.data) {
+                renderCallState(j.data.active_call);
+              }
+            } catch (_) {}
+          }, 4000);
+        }
+
+        async function loadRuntimeEndpoint() {
+          if (queryApi || safeApi) return;
+          try {
+            const res = await fetch('/runtime-endpoints.json', { cache: 'no-store' });
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.api_base_url) apiBase = data.api_base_url.replace(/\/$/, '');
+            }
+          } catch (_) {}
+        }
+
+        async function loadSeat(nextTarget, pushUrl = false) {
+          target = nextTarget;
+          guestToken = loadGuestToken();
+          if (pushUrl) {
+            window.history.replaceState({}, '', `/call/${target.cafe}/${target.seat}`);
+          }
+          $('loading-card').classList.remove('hidden');
+          $('lookup-card').classList.add('hidden');
+          $('concierge-shell').classList.add('hidden');
+
+          await loadRuntimeEndpoint();
+          try {
+            const res = await fetch(`${apiBase}/api/v1/waiter-call/public/resolve/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}`);
+            const body = await res.json();
+            if (!res.ok || !body || !body.data) {
+              throw new Error((body && body.message) || 'Meja tidak ditemukan.');
+            }
+            seatInfo = body.data;
+            $('loading-card').classList.add('hidden');
+            $('concierge-shell').classList.remove('hidden');
+            $('cafe-name').textContent = seatInfo.cafe_display_name || 'Coffee Labs';
+            $('cafe-sub').textContent = `${seatInfo.seat_label} • ${seatInfo.zone_area || 'Indoor'}`;
+            if (seatInfo.logo_url) $('cafe-logo').src = seatInfo.logo_url;
+            $('seat-badge').textContent = seatInfo.seat_label;
+            $('seat-badge').classList.remove('hidden');
+            $('livebrew-link').href = `/livebrew/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}`;
+
+            if (seatInfo.wifi_ssid) {
+              $('wifi-btn').classList.remove('hidden');
+              $('wifi-btn').onclick = () => {
+                const text = seatInfo.wifi_password ? `Wi-Fi: ${seatInfo.wifi_ssid} | Pass: ${seatInfo.wifi_password}` : seatInfo.wifi_ssid;
+                navigator.clipboard?.writeText(seatInfo.wifi_password || seatInfo.wifi_ssid);
+                $('wifi-btn').textContent = `✓ Disalin (${seatInfo.wifi_ssid})`;
+                setTimeout(() => { $('wifi-btn').textContent = '📶 Salin Wi-Fi'; }, 2400);
+              };
+            }
+
+            if (!seatInfo.is_enabled) {
+              $('status-alert').textContent = 'Layanan Panggil Waiters sedang dinonaktifkan sementara oleh kafe.';
+              $('status-alert').classList.remove('hidden');
+              $('ring-btn').disabled = true;
+              $('ring-btn').classList.add('opacity-50');
+            } else if (!seatInfo.is_open_now) {
+              $('status-alert').textContent = 'Kafe saat ini berada di luar jam operasional layanan meja.';
+              $('status-alert').classList.remove('hidden');
+            } else {
+              $('status-alert').classList.add('hidden');
+            }
+
+            if (seatInfo.active_call) {
+              renderCallState(seatInfo.active_call);
+              connectGuestStream(seatInfo.active_call.id);
+            } else {
+              renderCallState(null);
+            }
+          } catch (err) {
+            $('loading-card').classList.add('hidden');
+            $('lookup-card').classList.remove('hidden');
+            $('lookup-error').textContent = (err && err.message) || 'Meja tidak ditemukan.';
+            $('lookup-error').classList.remove('hidden');
+          }
+        }
+
+        function getOptionalGps() {
+          return new Promise((resolve, reject) => {
+            if (!seatInfo || !seatInfo.require_geofence_check) return resolve({});
+            if (!navigator.geolocation) return reject(new Error('Browser tidak mendukung GPS.'));
+            navigator.geolocation.getCurrentPosition(
+              (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+              () => reject(new Error('Aktifkan izin lokasi untuk memastikan Anda berada di area kafe.')),
+              { enableHighAccuracy: true, timeout: 7000 },
+            );
+          });
+        }
+
+        async function triggerRing() {
+          if (!target) return;
+          $('ring-error').classList.add('hidden');
+          const btn = $('ring-btn');
+          btn.disabled = true;
+          try {
+            const coords = await getOptionalGps();
+            const res = await fetch(`${apiBase}/api/v1/waiter-call/public/ring`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                cafe_slug: target.cafe,
+                seat_slug: target.seat,
+                reason_kind: selectedReason,
+                guest_note: $('guest-note-input').value.trim() || null,
+                guest_lat: coords.lat ?? null,
+                guest_lng: coords.lng ?? null,
+                guest_session_token: guestToken || null,
+              }),
+            });
+            const body = await res.json();
+            if (!res.ok || !body || !body.data) {
+              throw new Error((body && body.message) || 'Gagal memanggil waiters.');
+            }
+            guestToken = body.data.guest_session_token || guestToken;
+            saveGuestState(body.data.call.id, guestToken);
+            renderCallState(body.data.call);
+            connectGuestStream(body.data.call.id);
+          } catch (err) {
+            $('ring-error').textContent = (err && err.message) || 'Gagal menghubungi server.';
+            $('ring-error').classList.remove('hidden');
+          } finally {
+            btn.disabled = false;
+          }
+        }
+
+        document.querySelectorAll('.reason-pill').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedReason = btn.getAttribute('data-reason') || 'GENERAL_ASSISTANCE';
+            document.querySelectorAll('.reason-pill').forEach((el) => {
+              const active = el === btn;
+              el.classList.toggle('bg-[#2C1810]', active);
+              el.classList.toggle('text-white', active);
+              el.classList.toggle('border-[#2C1810]', active);
+              el.classList.toggle('bg-[#FAF3E8]', !active);
+              el.classList.toggle('text-[#2C1810]', !active);
+              el.classList.toggle('border-[#E7DDD3]', !active);
+            });
+          });
+        });
+
+        $('ring-btn').addEventListener('click', triggerRing);
+        $('nudge-btn').addEventListener('click', triggerRing);
+        $('ring-again-btn').addEventListener('click', () => {
+          activeCall = null;
+          showStateCard('READY');
+        });
+        $('cancel-btn').addEventListener('click', async () => {
+          if (!activeCall) return renderCallState(null);
+          try {
+            await fetch(`${apiBase}/api/v1/waiter-call/public/${encodeURIComponent(activeCall.id)}/cancel`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ guest_session_token: guestToken || '' }),
+            });
+          } catch (_) {}
+          renderCallState(null);
+        });
+
+        $('lookup-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const parts = $('slug-input').value.trim().split('/').map((s) => s.trim()).filter(Boolean);
+          if (parts.length < 2) {
+            $('lookup-error').textContent = 'Gunakan format nama-kafe/meja-01';
+            $('lookup-error').classList.remove('hidden');
+            return;
+          }
+          loadSeat({ cafe: parts[parts.length - 2].toLowerCase(), seat: parts[parts.length - 1].toLowerCase() }, true);
+        });
+
+        const initial = parseTargetFromLocation();
+        if (initial) {
+          loadSeat(initial, false);
+        } else {
+          $('loading-card').classList.add('hidden');
+          $('lookup-card').classList.remove('hidden');
+        }
+      })();
+    </script>
+  </body>
+</html>
