@@ -16,6 +16,8 @@
     { "source": "/livebrew/:cafeSlug/:seatSlug", "destination": "/livebrew" },
     { "source": "/livebrew/:cafeSlug/:seatSlug/", "destination": "/livebrew" },
     { "source": "/livebrew/:code", "destination": "/livebrew" },
-    { "source": "/livebrew/:code/", "destination": "/livebrew" }
+    { "source": "/livebrew/:code/", "destination": "/livebrew" },
+    { "source": "/r/:code", "destination": "https://coffe-labs-backend-production.up.railway.app/r/:code" },
+    { "source": "/r/:code/", "destination": "https://coffe-labs-backend-production.up.railway.app/r/:code" }
   ]
 }
