@@ -337,9 +337,21 @@ const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan
           if (mode === 'RESOLVED') $('resolved-card').classList.remove('hidden');
         }
 
+        function stopRealtimeWatchers() {
+          if (sse) {
+            try { sse.close(); } catch (_) {}
+            sse = null;
+          }
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
+        }
+
         function renderCallState(call) {
           activeCall = call;
           if (!call) {
+            stopRealtimeWatchers();
             if (elapsedTimer) clearInterval(elapsedTimer);
             showStateCard('READY');
             return;
@@ -372,18 +384,36 @@ const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan
             }
             showStateCard('ACKNOWLEDGED');
           } else if (st === 'RESOLVED') {
+            stopRealtimeWatchers();
             if (elapsedTimer) clearInterval(elapsedTimer);
+            try { sessionStorage.removeItem(storageKey()); } catch (_) {}
             showStateCard('RESOLVED');
           } else {
+            stopRealtimeWatchers();
             if (elapsedTimer) clearInterval(elapsedTimer);
+            try { sessionStorage.removeItem(storageKey()); } catch (_) {}
             activeCall = null;
             showStateCard('READY');
           }
         }
 
+        async function pollSeatStatus() {
+          if (!target) return;
+          try {
+            const r = await fetch(
+              `${apiBase}/api/v1/waiter-call/public/resolve/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}?_t=${Date.now()}`,
+              { cache: 'no-store' },
+            );
+            if (!r.ok) return;
+            const j = await r.json();
+            if (j && j.data) {
+              renderCallState(j.data.active_call);
+            }
+          } catch (_) {}
+        }
+
         function connectGuestStream(callId) {
-          if (sse) { try { sse.close(); } catch (_) {} sse = null; }
-          if (pollTimer) clearInterval(pollTimer);
+          stopRealtimeWatchers();
           try {
             sse = new EventSource(`${apiBase}/api/v1/waiter-call/public/stream/${encodeURIComponent(callId)}`);
             sse.onmessage = (evt) => {
@@ -405,22 +435,16 @@ const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan
                   activeCall.status = 'RESOLVED';
                   renderCallState(activeCall);
                 } else if (payload.type === 'CANCELLED' || payload.type === 'EXPIRED') {
+                  try { sessionStorage.removeItem(storageKey()); } catch (_) {}
                   renderCallState(null);
                 }
               } catch (_) {}
             };
+            sse.onerror = () => {
+              pollSeatStatus();
+            };
           } catch (_) {}
-          pollTimer = setInterval(async () => {
-            if (!target) return;
-            try {
-              const r = await fetch(`${apiBase}/api/v1/waiter-call/public/resolve/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}`);
-              if (!r.ok) return;
-              const j = await r.json();
-              if (j && j.data) {
-                renderCallState(j.data.active_call);
-              }
-            } catch (_) {}
-          }, 4000);
+          pollTimer = setInterval(pollSeatStatus, 2500);
         }
 
         async function loadRuntimeEndpoint() {
@@ -446,7 +470,10 @@ const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan
 
           await loadRuntimeEndpoint();
           try {
-            const res = await fetch(`${apiBase}/api/v1/waiter-call/public/resolve/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}`);
+            const res = await fetch(
+              `${apiBase}/api/v1/waiter-call/public/resolve/${encodeURIComponent(target.cafe)}/${encodeURIComponent(target.seat)}?_t=${Date.now()}`,
+              { cache: 'no-store' },
+            );
             const body = await res.json();
             if (!res.ok || !body || !body.data) {
               throw new Error((body && body.message) || 'Meja tidak ditemukan.');
@@ -518,6 +545,7 @@ const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan
             const coords = await getOptionalGps();
             const res = await fetch(`${apiBase}/api/v1/waiter-call/public/ring`, {
               method: 'POST',
+              cache: 'no-store',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 cafe_slug: target.cafe,
@@ -568,14 +596,38 @@ const pageDesc = 'Panggil barista atau waiters meja Anda secara real-time dengan
         });
         $('cancel-btn').addEventListener('click', async () => {
           if (!activeCall) return renderCallState(null);
+          const cancelBtn = $('cancel-btn');
+          const cancellingId = activeCall.id;
+          cancelBtn.disabled = true;
+          stopRealtimeWatchers();
+          if (elapsedTimer) clearInterval(elapsedTimer);
           try {
-            await fetch(`${apiBase}/api/v1/waiter-call/public/${encodeURIComponent(activeCall.id)}/cancel`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ guest_session_token: guestToken || '' }),
-            });
-          } catch (_) {}
-          renderCallState(null);
+            const res = await fetch(
+              `${apiBase}/api/v1/waiter-call/public/${encodeURIComponent(cancellingId)}/cancel`,
+              {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ guest_session_token: guestToken || '' }),
+              },
+            );
+            try { sessionStorage.removeItem(storageKey()); } catch (_) {}
+            guestToken = '';
+            activeCall = null;
+            if (res.ok) {
+              renderCallState(null);
+            } else if (target) {
+              await loadSeat(target, false);
+            } else {
+              renderCallState(null);
+            }
+          } catch (_) {
+            try { sessionStorage.removeItem(storageKey()); } catch (_) {}
+            activeCall = null;
+            renderCallState(null);
+          } finally {
+            cancelBtn.disabled = false;
+          }
         });
 
         $('lookup-form').addEventListener('submit', (e) => {
